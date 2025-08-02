@@ -1,73 +1,91 @@
-'use client';
+'use client'; // This page MUST be a client component.
 
 import { useState, useEffect } from 'react';
-import { useAccount } from 'wagmi';
+import { useAccount, useReadContract } from 'wagmi';
 import { useSocket } from './contexts/SocketContext';
+import { battleGameAddress, battleGameAbi } from '@/lib/contracts';
+
+// Import all the UI components
 import SplashScreen from './components/SplashScreen';
+import CreateProfile from './components/CreateProfile';
 import LobbyView from './components/LobbyView';
 import BattleView from './components/BattleView';
+import RecordResult from './components/RecordResult';
 
 const WelcomeView = () => (
     <div className="text-center animate-fade-in-up">
-        <h2 className="text-4xl font-press-start text-primary">Welcome to the Arena</h2>
-        <p className="mt-12 font-bold text-xl text-white">Connect your wallet in the top right to begin!</p>
+        <h2 className="text-4xl font-press-start text-primary">Welcome to Chainmon Arena</h2>
+        <p className="mt-8 text-xl text-white">Connect your wallet in the top right to begin!</p>
     </div>
 );
-const Loader = () => (<div className="flex items-center justify-center min-h-screen"><div className="w-16 h-16 border-4 border-dashed rounded-full animate-spin border-primary"></div></div>);
-
+const Loader = () => (
+    <div className="flex flex-col items-center justify-center">
+        <div className="w-16 h-16 border-4 border-dashed rounded-full animate-spin border-primary"></div>
+        <p className="mt-4 text-text-light">Loading On-Chain Data...</p>
+    </div>
+);
 
 export default function HomePage() {
-    // States: SplashScreen, WelcomeView, LobbyView, BattleView
     const [gameState, setGameState] = useState('SplashScreen');
-    const { address, isConnected, isConnecting } = useAccount();
+    const { address, isConnected } = useAccount();
     const socket = useSocket();
-    const [isClient, setIsClient] = useState(false);
-    const [initialBattleState, setInitialBattleState] = useState(null);
+    
+    const [battleState, setBattleState] = useState(null);
+    const [battleResult, setBattleResult] = useState(null);
 
-    useEffect(() => { setIsClient(true) }, []);
+    const { data: userProfile, refetch: refetchProfile, isLoading: isLoadingProfile } = useReadContract({
+        address: battleGameAddress,
+        abi: battleGameAbi,
+        functionName: 'getUserProfile',
+        args: [address],
+        query: { enabled: isConnected }
+    });
+    const hasProfile = userProfile?.exists;
 
-    // Listen for the socket server to initiate a battle
     useEffect(() => {
         if (!socket) return;
-        const handleBattleStart = (battleState) => setInitialBattleState(battleState);
-        socket.on('battle_started', handleBattleStart);
-        return () => { socket.off('battle_started', handleBattleStart); };
+        
+        const onBattleStarted = (state) => setBattleState(state);
+        const onGameOver = (result) => {
+            setBattleState(null);
+            setBattleResult(result);
+        };
+
+        socket.on('battle_started', onBattleStarted);
+        socket.on('game_over', onGameOver);
+
+        return () => {
+            socket.off('battle_started', onBattleStarted);
+            socket.off('game_over', onGameOver);
+        };
     }, [socket]);
 
-    const determineGameState = () => {
-        if (!isConnected) return 'WelcomeView';
-        if (initialBattleState) return 'BattleView';
-        return 'LobbyView';
-    };
-
-    // Main effect to route the user
     useEffect(() => {
-        if (gameState !== 'SplashScreen') {
-            setGameState(determineGameState());
-        }
-    }, [isConnected, initialBattleState]);
+        if (gameState === 'SplashScreen') return;
+        if (!isConnected) { setGameState('WelcomeView'); return; }
+        if (isLoadingProfile) { setGameState('Loading'); return; }
+        
+        if (battleResult)      { setGameState('RecordResult'); }
+        else if (battleState)  { setGameState('BattleView');   }
+        else if (hasProfile)   { setGameState('LobbyView');    } 
+        else                   { setGameState('CreateProfile');}
 
-    const handleContinueFromSplash = () => setGameState(determineGameState());
+    }, [isConnected, isLoadingProfile, hasProfile, battleState, battleResult, gameState]);
 
     const renderContent = () => {
-        if (!isClient || isConnecting) return <Loader />;
-
         switch (gameState) {
-            case 'SplashScreen':
-                return <SplashScreen onContinue={handleContinueFromSplash} />;
-            case 'WelcomeView':
-                return <WelcomeView />;
-            case 'LobbyView':
-                return <LobbyView />;
-            case 'BattleView':
-                return <BattleView initialBattleState={initialBattleState} onBattleEnd={() => setInitialBattleState(null)} />;
-            default:
-                return <SplashScreen onContinue={handleContinueFromSplash} />;
+            case 'SplashScreen':  return <SplashScreen onContinue={() => setGameState('Loading')} />;
+            case 'WelcomeView':   return <WelcomeView />;
+            case 'CreateProfile': return <CreateProfile onSuccess={refetchProfile} />;
+            case 'LobbyView':     return <LobbyView profile={userProfile} onRefetchProfile={refetchProfile} />;
+            case 'BattleView':    return <BattleView initialBattleState={battleState} />;
+            case 'RecordResult':  return <RecordResult result={battleResult} onFinished={() => { setBattleResult(null); refetchProfile(); }} />;
+            default:              return <Loader />;
         }
     };
-
+    
     return (
-        <div className="flex items-center justify-center min-h-screen p-4 overflow-hidden">
+        <div className="flex items-center justify-center min-h-screen p-4">
             {renderContent()}
         </div>
     );

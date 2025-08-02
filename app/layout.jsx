@@ -1,25 +1,22 @@
-import { Providers } from "./providers";
-import Header from "./components/Header"; // <-- Import the new Header
+import { Providers } from "./providers"; // Import the client component
+import Header from "./components/Header";
+import { SocketProvider } from "./contexts/SocketContext";
 import "./globals.css";
 import '@rainbow-me/rainbowkit/styles.css';
-import { SocketProvider } from './contexts/SocketContext';
 
-export const metadata = {
-  title: "Chainmon Game",
-  description: "Mint, battle, and trade your Chainmon NFTs!",
-};
 
+// This is a Server Component.
 export default function RootLayout({ children }) {
   return (
     <html lang="en">
       <body>
+        {/* The Providers component creates the client-side boundary */}
         <Providers>
           <SocketProvider>
-          <Header /> {/* <-- Render the Header component here */}
-          {/* We add padding to the top of the main content to prevent it from being hidden by the fixed header */}
-          <main className="pt-24">
-            {children}
-          </main>
+            <Header />
+            <main className="pt-24">
+              {children}
+            </main>
           </SocketProvider>
         </Providers>
       </body>
